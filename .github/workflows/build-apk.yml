@@ -1,0 +1,61 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Générer les fichiers Android manquants
+        run: |
+          flutter create --org com.lorenzo --project-name veille_tech --platforms android .
+          rm -f test/widget_test.dart
+
+      # Optionnel : clé de signature fixe pour pouvoir mettre à jour l'appli
+      # sans la désinstaller (voir README, secret DEBUG_KEYSTORE_B64).
+      - name: Clé de signature (optionnel)
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Clé de signature fixe utilisée"
+          fi
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - name: Renommer l'APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk VeilleTech.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VeilleTech-apk
+          path: VeilleTech.apk
+
+      - name: Publier une release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Veille Tech v1.0.${{ github.run_number }}
+          files: VeilleTech.apk
